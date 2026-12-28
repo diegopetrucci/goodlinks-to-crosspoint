@@ -1,7 +1,8 @@
 """Explicit HTTP client for the documented CrossPoint file-transfer API.
 
-Endpoint reference (CrossPoint Reader 1.6.0):
-https://github.com/crosspoint-reader/crosspoint-reader/blob/1.6.0/docs/webserver-endpoints.md
+Endpoint reference (CrossPoint Reader 2.1.0; the client remains compatible
+with 1.6.0):
+https://github.com/crosspoint-reader/crosspoint-reader/blob/2.1.0/docs/webserver-endpoints.md
 
 The client deliberately uses only the HTTP status, directory listing/creation,
 and multipart upload endpoints.  The CrossPoint HTTP server is available while
@@ -708,9 +709,10 @@ class CrossPointClient:
     ) -> str:
         """Upload one EPUB after status and destination checks.
 
-        Existing destination names are refused by default because the device's
-        documented HTTP upload endpoint overwrites matching names.  A later
-        orchestration layer may pass ``overwrite=True`` explicitly.
+        Existing destination names are refused by default because CrossPoint
+        1.6.x always overwrites matching names.  ``overwrite=True`` permits
+        replacement and sends ``overwrite=1``, which CrossPoint 2.0.0 and later
+        require to replace an existing file; 1.6.x ignores it.
         """
 
         if type(overwrite) is not bool:
@@ -745,10 +747,15 @@ class CrossPointClient:
                 size=initial_stat.st_size,
                 boundary=boundary,
             )
+            # The firmware reads ``overwrite`` before parsing form fields, so
+            # it must travel in the query string.
+            query = (("path", normalized_directory),)
+            if overwrite:
+                query += (("overwrite", "1"),)
             try:
                 response_body = self._request(
                     "POST",
-                    self._endpoint("/upload", query=(("path", normalized_directory),)),
+                    self._endpoint("/upload", query=query),
                     headers={
                         "Accept": "text/plain",
                         "Content-Type": (f"multipart/form-data; boundary={boundary}"),

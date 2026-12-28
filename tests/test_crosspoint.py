@@ -50,6 +50,9 @@ class CrossPointFixtureHandler(BaseHTTPRequestHandler):
     upload_status = 200
     upload_body = b"File uploaded successfully: synthetic-book.epub"
     redirect_location: str | None = None
+    # Opt in to the CrossPoint 2.x rule that keeps existing files unless the
+    # upload asks to overwrite them. 1.6.x ignores the parameter.
+    keeps_existing_files = False
     requests: ClassVar[list[dict[str, object]]]
 
     def _record(self, body: bytes = b"") -> None:
@@ -81,6 +84,18 @@ class CrossPointFixtureHandler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         return self.rfile.read(length)
+
+    def _rejected_upload_name(self, query_string: str, body: bytes) -> str | None:
+        if not self.__class__.keeps_existing_files:
+            return None
+        query = urllib.parse.parse_qs(query_string, keep_blank_values=True)
+        if query.get("overwrite", [""])[0] in {"1", "true"}:
+            return None
+        name = body.split(b'filename="', 1)[1].split(b'"', 1)[0].decode("utf-8")
+        entries = self.__class__.directory_entries_by_path.get(
+            query.get("path", ["/"])[0], self.__class__.directory_entries
+        )
+        return name if any(entry["name"] == name for entry in entries) else None
 
     def do_GET(self) -> None:
         body = b""
@@ -129,6 +144,14 @@ class CrossPointFixtureHandler(BaseHTTPRequestHandler):
             self._send(200, b"Folder created", "text/plain")
             return
         if parsed.path == "/upload":
+            rejected_name = self._rejected_upload_name(parsed.query, body)
+            if rejected_name is not None:
+                self._send(
+                    400,
+                    f"File already exists: {rejected_name}".encode(),
+                    "text/plain",
+                )
+                return
             self._send(
                 self.__class__.upload_status,
                 self.__class__.upload_body,
@@ -163,6 +186,7 @@ class CrossPointFixture(TestCase):
             b"File uploaded successfully: synthetic-book.epub"
         )
         CrossPointFixtureHandler.redirect_location = None
+        CrossPointFixtureHandler.keeps_existing_files = False
         CrossPointFixtureHandler.requests = []
         self.server = LocalHTTPServer(("127.0.0.1", 0), CrossPointFixtureHandler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -421,6 +445,45 @@ class CrossPointHTTPTests(CrossPointFixture):
 
         self.assertEqual(result, "/synthetic-book.epub")
         self.assertEqual(CrossPointFixtureHandler.requests[-1]["path"], "/upload")
+
+    def test_overwrite_replaces_file_on_firmware_that_keeps_existing(self) -> None:
+        CrossPointFixtureHandler.keeps_existing_files = True
+        CrossPointFixtureHandler.directory_entries_by_path = {
+            "/": [
+                {
+                    "name": "synthetic-book.epub",
+                    "size": 99,
+                    "isDirectory": False,
+                    "isEpub": True,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "synthetic-book.epub"
+            source.write_bytes(b"synthetic replacement epub")
+
+            result = self.client().upload_epub(source, overwrite=True)
+
+        self.assertEqual(result, "/synthetic-book.epub")
+        upload_request = CrossPointFixtureHandler.requests[-1]
+        self.assertEqual(upload_request["path"], "/upload")
+        self.assertEqual(
+            upload_request["query"], {"path": ["/"], "overwrite": ["1"]}
+        )
+        self.assertNotIn(b'name="overwrite"', bytes(upload_request["body"]))
+
+    def test_upload_without_overwrite_sends_no_overwrite_parameter(self) -> None:
+        CrossPointFixtureHandler.keeps_existing_files = True
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "synthetic-book.epub"
+            source.write_bytes(b"synthetic fresh epub")
+
+            result = self.client().upload_epub(source, overwrite=False)
+
+        self.assertEqual(result, "/synthetic-book.epub")
+        self.assertEqual(
+            CrossPointFixtureHandler.requests[-1]["query"], {"path": ["/"]}
+        )
 
     def test_upload_validates_documented_success_body_and_status(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

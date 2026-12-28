@@ -326,7 +326,8 @@ EPUB archive itself. A synthetic command is:
 ```
 
 A matching remote basename is refused by default. Add `--overwrite` only when
-replacing that known remote file is intentional:
+replacing that known remote file is intentional (see
+[Replacing files on CrossPoint 2.x](#replacing-files-on-crosspoint-2x)):
 
 ```console
 .venv/bin/goodlinks-crosspoint send ./export/synthetic-article.epub \
@@ -433,6 +434,17 @@ removed or changed.
 The manifest hashes the executable path and selected conversion configuration,
 not the installed Pandoc binary's version. After upgrading Pandoc in place,
 use `export --force` or `sync --force` if existing EPUBs should be regenerated.
+
+### Replacing files on CrossPoint 2.x
+
+From CrossPoint 2.0.0, the upload endpoint keeps an existing file unless the
+request carries the `overwrite` parameter. The CLI sends it for
+`send --overwrite`, `sync --force`, and `sync` re-uploads of files it owns.
+CrossPoint 1.6.x always overwrites and ignores the parameter.
+
+CrossPoint 2.x stages a replacement in `<name>.part` before replacing the
+original. An interrupted replacement therefore keeps the old file, and the
+card needs enough space for both copies.
 
 ## Local state and remote state
 
@@ -620,6 +632,8 @@ Consult the official sources before any device-changing operation:
 - [CrossPoint Reader repository and README](https://github.com/crosspoint-reader/crosspoint-reader)
 - [CrossPoint Reader 1.6.0 release](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/1.6.0)
 - [v1.6.0 web-server endpoints](https://github.com/crosspoint-reader/crosspoint-reader/blob/1.6.0/docs/webserver-endpoints.md)
+- [CrossPoint Reader 2.1.0 release](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/2.1.0)
+- [v2.1.0 web-server endpoints](https://github.com/crosspoint-reader/crosspoint-reader/blob/2.1.0/docs/webserver-endpoints.md)
 - [Official CrossPoint Xteink Unlocker](https://crosspointreader.com/#unlock-tool)
 - [Official CrossPoint web flash tools](https://crosspointreader.com/#flash-tools)
 - [CrossPoint Reader v1.5.0 release](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/v1.5.0)
